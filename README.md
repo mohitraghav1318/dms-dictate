@@ -18,7 +18,7 @@ keybind / bar pill → pw-record (16 kHz mono) → whisper.cpp → wtype types t
    (takes a few minutes):
 
    ```sh
-   sudo apt install pipewire-bin wtype wl-clipboard build-essential cmake git curl
+   sudo apt install pipewire-bin wtype build-essential cmake git curl
    git clone --depth 1 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp
    cd ~/whisper.cpp
    cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
@@ -29,7 +29,7 @@ keybind / bar pill → pw-record (16 kHz mono) → whisper.cpp → wtype types t
    **Arch**:
 
    ```sh
-   sudo pacman -S pipewire wtype wl-clipboard
+   sudo pacman -S pipewire wtype
    paru -S whisper.cpp
    ```
 
@@ -100,7 +100,7 @@ Mod+Shift+D { spawn "~/.config/dms/plugins/dictate/dictate.sh" "toggle"; }
 
 ## Troubleshooting
 
-- **Nothing is typed**: some apps ignore wtype; pick "Paste from clipboard" (needs `wl-clipboard`)
+- **Nothing is typed**: some apps ignore wtype; pick "Paste from clipboard"
   or ydotool. Run `dictate.sh check` to see missing tools.
 - **Text is mangled with modifier keys**: raise `DICTATE_TYPE_DELAY_MS` (default 200 ms) so the
   keybind's keys are released before typing starts.

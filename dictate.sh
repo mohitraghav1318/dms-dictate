@@ -154,15 +154,30 @@ cmd_transcribe() {
     esac
 }
 
+# Prefer DMS's built-in clipboard commands; fall back to wl-clipboard/wtype.
+copy_text() {
+    if have dms; then printf '%s' "$1" | dms cl copy >/dev/null 2>&1 && return 0; fi
+    have wl-copy && printf '%s' "$1" | wl-copy && return 0
+    die "cannot copy: neither dms nor wl-copy is available"
+}
+
+send_paste() {
+    have dms && dms cl send-paste >/dev/null 2>&1 && return 0
+    have wtype && wtype -M ctrl -k v -m ctrl && return 0
+    die "cannot paste: needs dms cl send-paste or wtype"
+}
+
 cmd_type() {
     local text="$*"
     [[ -n "$text" ]] || return 0
-    [[ "$COPY" == 1 || "$TYPER" == clipboard ]] && have wl-copy && printf '%s' "$text" | wl-copy
+    if [[ "$COPY" == 1 || "$TYPER" == clipboard || "$TYPER" == none ]]; then
+        copy_text "$text"
+    fi
     sleep "$(awk "BEGIN{print $TYPE_DELAY_MS/1000}")"
     case "$TYPER" in
     wtype) have wtype || die "wtype not found"; printf '%s' "$text" | wtype - ;;
     ydotool) have ydotool || die "ydotool not found"; ydotool type -- "$text" ;;
-    clipboard) have wtype && wtype -M ctrl -k v -m ctrl ;;
+    clipboard) send_paste ;;
     none) ;;
     *) die "unknown typer: $TYPER" ;;
     esac
@@ -181,20 +196,26 @@ cmd_stop() {
 
 cmd_download_model() {
     local name="${1:-$MODEL}"
-    have curl || die "curl not found"
     mkdir -p "$MODEL_DIR"
     local dest="$MODEL_DIR/ggml-$name.bin"
     [[ -f "$dest" ]] && { echo "$dest"; return 0; }
-    curl -fL --progress-bar -o "$dest.part" \
-        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$name.bin" \
-        || { rm -f "$dest.part"; die "download failed for model $name"; }
+    local url="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$name.bin"
+    echo "Downloading $name (this can take a while)..." >&2
+    if have dms; then
+        dms dl "$url" -o "$dest.part" >/dev/null
+    elif have curl; then
+        curl -fL --progress-bar -o "$dest.part" "$url"
+    else
+        die "needs dms or curl to download"
+    fi || { rm -f "$dest.part"; die "download failed for model $name"; }
+    [[ -s "$dest.part" ]] || { rm -f "$dest.part"; die "download failed for model $name"; }
     mv "$dest.part" "$dest"
     echo "$dest"
 }
 
 cmd_check() {
     local t
-    for t in pw-record arecord whisper-cli whisper-cpp whisper-ctranslate2 wtype ydotool wl-copy curl; do
+    for t in dms pw-record arecord whisper-cli whisper-cpp whisper-ctranslate2 wtype ydotool curl; do
         if have "$t"; then printf 'ok      %s\n' "$t"; else printf 'missing %s\n' "$t"; fi
     done
     printf 'backend %s\n' "$BACKEND"
