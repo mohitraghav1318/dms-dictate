@@ -1,7 +1,10 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import qs.Common
 import qs.Services
+import qs.Widgets
 import qs.Modules.Plugins
 
 // Background part of the plugin: owns the recorder and answers
@@ -16,6 +19,9 @@ PluginComponent {
     property string lastText: ""
 
     readonly property int maxSeconds: parseInt(pluginData.maxSeconds ?? 120) || 120
+
+    // Seconds recorded so far, shown in the on-screen indicator.
+    property int elapsed: 0
 
     function env() {
         const d = pluginData;
@@ -53,6 +59,8 @@ PluginComponent {
     function start() {
         if (status !== "idle")
             return status;
+        overlay.screen = CompositorService.getFocusedScreen?.() ?? Quickshell.screens[0];
+        elapsed = 0;
         setState("recording");
         run("start", (out, err, code) => {
             if (code !== 0) {
@@ -101,6 +109,99 @@ PluginComponent {
         interval: root.maxSeconds * 1000
         running: root.status === "recording"
         onTriggered: root.stop()
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.status === "recording"
+        onTriggered: root.elapsed++
+    }
+
+    // On-screen indicator. A plain layer-shell window rather than DMS's own OSD, whose
+    // internals differ between versions. It never takes focus or clicks, so the text
+    // still goes to the window you were typing in. Kept in this file because DMS needs
+    // a restart to see files added by a plugin update.
+    PanelWindow {
+        id: overlay
+
+        readonly property bool recording: root.status === "recording"
+
+        visible: root.status !== "idle" && root.pluginData.showIndicator !== false
+        color: "transparent"
+        implicitWidth: pill.width
+        implicitHeight: pill.height
+        exclusiveZone: 0
+        mask: Region {}
+
+        anchors.bottom: true
+        margins.bottom: 96 // clear of DMS's volume and brightness displays
+
+        WlrLayershell.namespace: "dms:dictate"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        Rectangle {
+            id: pill
+            width: pillRow.implicitWidth + Theme.spacingL * 2
+            height: 48
+            radius: height / 2
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: overlay.recording ? Theme.error : Theme.primary
+
+            Row {
+                id: pillRow
+                anchors.centerIn: parent
+                spacing: Theme.spacingM
+
+                DankIcon {
+                    id: pillIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: overlay.recording ? "mic" : "progress_activity"
+                    size: 24
+                    color: overlay.recording ? Theme.error : Theme.primary
+
+                    SequentialAnimation on opacity {
+                        running: overlay.visible && overlay.recording
+                        loops: Animation.Infinite
+                        onStopped: pillIcon.opacity = 1
+                        NumberAnimation {
+                            to: 0.35
+                            duration: 700
+                        }
+                        NumberAnimation {
+                            to: 1
+                            duration: 700
+                        }
+                    }
+
+                    RotationAnimation on rotation {
+                        running: overlay.visible && !overlay.recording
+                        from: 0
+                        to: 360
+                        duration: 1000
+                        loops: Animation.Infinite
+                        onStopped: pillIcon.rotation = 0
+                    }
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: overlay.recording ? "Listening…" : "Transcribing…"
+                    font.pixelSize: Theme.fontSizeMedium
+                    color: Theme.surfaceText
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: overlay.recording
+                    text: Math.floor(root.elapsed / 60) + ":" + String(root.elapsed % 60).padStart(2, "0")
+                    font.pixelSize: Theme.fontSizeMedium
+                    color: Theme.surfaceVariantText
+                }
+            }
+        }
     }
 
     Component {

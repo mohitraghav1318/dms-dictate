@@ -199,15 +199,18 @@ cmd_transcribe() {
     openai)
         have curl || die "curl not found"
         [[ -n "$API_KEY" ]] || die "no API key set for the cloud backend"
-        local lang_args=()
+        local lang_args=() text
         [[ "$LANGUAGE" != auto ]] && lang_args=(--form-string "language=$LANGUAGE")
         [[ -n "$hint" ]] && hint_args=(--form-string "prompt=$hint")
-        curl -sS --fail-with-body "$API_URL/audio/transcriptions" \
+        # On an HTTP error the reply explains why (bad key, limit reached), so show it.
+        text=$(curl -sS --fail-with-body "$API_URL/audio/transcriptions" \
             -H "Authorization: Bearer $API_KEY" \
             -F "file=@$file" \
             --form-string "model=$API_MODEL" \
             --form-string "response_format=text" \
-            "${lang_args[@]}" "${hint_args[@]}" | clean_text
+            "${lang_args[@]}" "${hint_args[@]}") \
+            || die "cloud transcription failed${text:+: $(sed -nE 's/.*"message"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' <<<"$text" | head -n 1)}"
+        printf '%s\n' "$text" | clean_text
         ;;
     *) die "unknown backend: $BACKEND" ;;
     esac

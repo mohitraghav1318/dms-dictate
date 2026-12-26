@@ -76,7 +76,8 @@ Check your setup any time with `dictate.sh check`.
 | Current state | `dms ipc call dictate status` |
 | Last transcript | `dms ipc call dictate last` |
 
-The mic turns red while recording and spins while transcribing. Recording stops by itself after
+A small indicator at the bottom of the screen shows **Listening…** with a timer, then **Transcribing…**.
+You can turn it off in the settings. The bar mic also turns red while recording and spins while transcribing. Recording stops by itself after
 two minutes (configurable).
 
 ## Settings

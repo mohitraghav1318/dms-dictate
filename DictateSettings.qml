@@ -149,6 +149,13 @@ PluginSettings {
         color: root.bindError ? Theme.error : Theme.surfaceVariantText
     }
 
+    ToggleSetting {
+        settingKey: "showIndicator"
+        label: "On-screen indicator"
+        description: "Shows Listening and Transcribing at the bottom of the screen while you dictate."
+        defaultValue: true
+    }
+
     SelectionSetting {
         settingKey: "backend"
         label: "Transcription"
