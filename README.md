@@ -85,6 +85,9 @@ In DMS Settings → Plugins → Dictate:
 
 - **Transcription**: whisper.cpp, faster-whisper (`whisper-ctranslate2`), or a cloud API.
 - **Local model** and **Language** (`auto`, `en`, `hi`, …; `.en` models are English only).
+- **Custom words**: names and terms to spell correctly, separated by commas, e.g. `niri, Next.js, TypeScript`.
+  They are given to the model as a hint. If a word still comes out wrong, write `wrong=Right`
+  (e.g. `superbase=Supabase`) to always correct it. With the cloud option, this list is sent to the API too.
 - **How to insert the text**: type with wtype, type with ydotool, paste via the clipboard, or only copy.
 - **Cloud API URL, model and key**. The key is stored in plain text in your DMS settings;
   to avoid that, leave it empty and export `DICTATE_API_KEY` in your session instead.
@@ -92,7 +95,7 @@ In DMS Settings → Plugins → Dictate:
 ## Without DMS
 
 `dictate.sh` works on its own and reads its options from environment variables
-(`DICTATE_BACKEND`, `DICTATE_MODEL`, `DICTATE_LANGUAGE`, `DICTATE_TYPER`, …; see the top of the script):
+(`DICTATE_BACKEND`, `DICTATE_MODEL`, `DICTATE_LANGUAGE`, `DICTATE_WORDS`, `DICTATE_TYPER`, …; see the top of the script):
 
 ```kdl
 Mod+Shift+D { spawn "~/.config/dms/plugins/dictate/dictate.sh" "toggle"; }

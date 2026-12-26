@@ -186,6 +186,14 @@ PluginSettings {
         defaultValue: "auto"
     }
 
+    StringSetting {
+        settingKey: "customWords"
+        label: "Custom words"
+        description: "Names and terms to spell correctly, separated by commas. If one still comes out wrong, write wrong=Right to always correct it, e.g. superbase=Supabase. Keep the list short: the model only reads about 200 tokens of it."
+        placeholder: "niri, Next.js, superbase=Supabase"
+        defaultValue: ""
+    }
+
     SelectionSetting {
         settingKey: "typer"
         label: "How to insert the text"

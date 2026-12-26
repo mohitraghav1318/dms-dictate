@@ -23,6 +23,7 @@ PluginComponent {
             "DICTATE_BACKEND": d.backend || "whisper-cpp",
             "DICTATE_MODEL": d.model || "base.en",
             "DICTATE_LANGUAGE": d.language || "auto",
+            "DICTATE_WORDS": d.customWords || "",
             "DICTATE_TYPER": d.typer || "wtype",
             "DICTATE_COPY": d.copyToClipboard ? "1" : "0",
             "DICTATE_API_URL": d.apiUrl || "https://api.groq.com/openai/v1",

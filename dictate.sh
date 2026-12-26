@@ -29,6 +29,7 @@ TYPER="${DICTATE_TYPER:-wtype}"                    # wtype | ydotool | clipboard
 COPY="${DICTATE_COPY:-0}"                          # 1 = also copy the transcript to the clipboard
 TYPE_DELAY_MS="${DICTATE_TYPE_DELAY_MS:-200}"      # wait for keybind modifiers to be released
 THREADS="${DICTATE_THREADS:-$(nproc 2>/dev/null || echo 4)}"
+WORDS="${DICTATE_WORDS:-}"                          # custom words, e.g. "niri, Next.js, superbase=Supabase"
 API_URL="${DICTATE_API_URL:-https://api.groq.com/openai/v1}"
 API_KEY="${DICTATE_API_KEY:-}"
 API_MODEL="${DICTATE_API_MODEL:-whisper-large-v3-turbo}"
@@ -105,6 +106,45 @@ clean_text() {
         | sed -E 's/\[[A-Z_ ]+\]//g; s/\((music|silence|blank audio)\)//gi; s/[[:space:]]+/ /g; s/^ //; s/ $//'
 }
 
+# Custom words as a hint for the model: "niri, superbase=Supabase" -> "niri, Supabase."
+words_prompt() {
+    printf '%s' "$WORDS" | tr '\n' ',' | awk -v RS=',' '
+        { sub(/^[^=]*=/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
+        $0 != "" && !seen[$0]++ { out = out (out == "" ? "" : ", ") $0 }
+        END { if (out != "") print out "." }'
+}
+
+# Apply the "wrong=Right" custom words: whole words only, ignoring case.
+# Also drops a transcript that is only the hint repeated back, which can happen on silence.
+fix_words() {
+    [[ -n "$WORDS" ]] || { cat; return; }
+    DICTATE_FIX="$(printf '%s' "$WORDS" | tr '\n' ',')" DICTATE_HINT="$(words_prompt)" awk '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        function bare(s) { s = tolower(s); gsub(/[ \t.,]/, "", s); return s }
+        function wordy(c) { return c ~ /[[:alnum:]_]/ }
+        function swap(s, from, to,    low, f, out, i, n, before, after) {
+            low = tolower(s); f = tolower(from); n = length(f); out = ""
+            while ((i = index(low, f)) > 0) {
+                before = i > 1 ? substr(s, i - 1, 1) : substr(out, length(out), 1)
+                after = substr(s, i + n, 1)
+                out = out substr(s, 1, i - 1) (wordy(before) || wordy(after) ? substr(s, i, n) : to)
+                s = substr(s, i + n); low = substr(low, i + n)
+            }
+            return out s
+        }
+        {
+            if (ENVIRON["DICTATE_HINT"] ~ /, / && bare($0) == bare(ENVIRON["DICTATE_HINT"])) { print ""; next }
+            count = split(ENVIRON["DICTATE_FIX"], rule, ",")
+            for (r = 1; r <= count; r++) {
+                eq = index(rule[r], "=")
+                if (!eq) continue
+                from = trim(substr(rule[r], 1, eq - 1)); to = trim(substr(rule[r], eq + 1))
+                if (from != "" && to != "") $0 = swap($0, from, to)
+            }
+            print
+        }'
+}
+
 model_path() {
     if [[ -f "$MODEL" ]]; then echo "$MODEL"; else echo "$MODEL_DIR/ggml-$MODEL.bin"; fi
 }
@@ -128,14 +168,17 @@ die_with_log() {
 cmd_transcribe() {
     local file="${1:-}"
     [[ -f "$file" ]] || die "no audio file: $file"
+    local hint hint_args=()
+    hint=$(words_prompt)
     case "$BACKEND" in
     whisper-cpp)
         local bin model log text
         bin=$(whisper_cpp_bin) || die "whisper.cpp not found (looked for whisper-cli, whisper-cpp)"
         model=$(model_path)
         [[ -f "$model" ]] || die "model not found: $model (run: dictate.sh download-model $MODEL)"
+        [[ -n "$hint" ]] && hint_args=(--prompt "$hint")
         log=$(mktemp)
-        text=$("$bin" -m "$model" -f "$file" -l "$LANGUAGE" -t "$THREADS" -nt -np 2>"$log") \
+        text=$("$bin" -m "$model" -f "$file" -l "$LANGUAGE" -t "$THREADS" -nt -np "${hint_args[@]}" 2>"$log") \
             || die_with_log "whisper.cpp failed" "$log"
         rm -f "$log"
         printf '%s\n' "$text" | clean_text
@@ -146,7 +189,8 @@ cmd_transcribe() {
         out=$(mktemp -d)
         log=$(mktemp)
         [[ "$LANGUAGE" != auto ]] && lang_args=(--language "$LANGUAGE")
-        whisper-ctranslate2 "$file" --model "$MODEL" "${lang_args[@]}" \
+        [[ -n "$hint" ]] && hint_args=(--initial_prompt "$hint")
+        whisper-ctranslate2 "$file" --model "$MODEL" "${lang_args[@]}" "${hint_args[@]}" \
             --output_format txt --output_dir "$out" >"$log" 2>&1 \
             || { rm -rf "$out"; die_with_log "faster-whisper failed" "$log"; }
         cat "$out"/*.txt 2>/dev/null | clean_text
@@ -157,12 +201,13 @@ cmd_transcribe() {
         [[ -n "$API_KEY" ]] || die "no API key set for the cloud backend"
         local lang_args=()
         [[ "$LANGUAGE" != auto ]] && lang_args=(--form-string "language=$LANGUAGE")
+        [[ -n "$hint" ]] && hint_args=(--form-string "prompt=$hint")
         curl -sS --fail-with-body "$API_URL/audio/transcriptions" \
             -H "Authorization: Bearer $API_KEY" \
             -F "file=@$file" \
             --form-string "model=$API_MODEL" \
             --form-string "response_format=text" \
-            "${lang_args[@]}" | clean_text
+            "${lang_args[@]}" "${hint_args[@]}" | clean_text
         ;;
     *) die "unknown backend: $BACKEND" ;;
     esac
@@ -201,7 +246,7 @@ cmd_stop() {
     stop_recorder || die "not recording"
     [[ -s "$WAV_FILE" ]] || die "nothing was recorded"
     local text
-    text=$(cmd_transcribe "$WAV_FILE") || { rm -f "$WAV_FILE"; exit 1; }
+    text=$(cmd_transcribe "$WAV_FILE" | fix_words) || { rm -f "$WAV_FILE"; exit 1; }
     rm -f "$WAV_FILE"
     [[ -n "$text" ]] || { echo ""; exit 0; }
     cmd_type "$text" || exit 1
@@ -276,7 +321,7 @@ stop) cmd_stop ;;
 toggle) if recorder_pid >/dev/null; then cmd_stop; else cmd_start; fi ;;
 cancel) cmd_cancel ;;
 status) cmd_status ;;
-transcribe) shift; cmd_transcribe "$@" ;;
+transcribe) shift; cmd_transcribe "$@" | fix_words ;;
 type) shift; cmd_type "$@" ;;
 download-model) shift; cmd_download_model "$@" ;;
 check) cmd_check ;;
