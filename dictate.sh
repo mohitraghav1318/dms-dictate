@@ -5,6 +5,8 @@
 #   start                 begin recording in the background
 #   stop                  stop recording, transcribe, type the text, print it
 #   toggle                start if idle, stop if recording
+#   live                  type each phrase at a pause while a recording runs (after start)
+#   finish                stop recording and let "live" type the rest
 #   cancel                stop recording and throw the audio away
 #   status                print idle or recording
 #   transcribe <file>     print the transcript of an audio file
@@ -256,6 +258,18 @@ cmd_stop() {
     printf '%s\n' "$text"
 }
 
+# Follow the running recording and type phrase by phrase; prints the whole text at the end.
+cmd_live() {
+    have python3 || { cmd_cancel >/dev/null; die "typing while you speak needs python3"; }
+    local pid="" code
+    pid=$(recorder_pid)
+    python3 "$(dirname "$(readlink -f "$0")")/live.py" "$0" "$WAV_FILE" "$PID_FILE"
+    code=$?
+    # After an error, stop our own recorder, but never one started since.
+    [[ $code -ne 0 && -n "$pid" && "$(recorder_pid)" == "$pid" ]] && cmd_cancel >/dev/null
+    exit "$code"
+}
+
 cmd_download_model() {
     local name="${1:-$MODEL}"
     mkdir -p "$MODEL_DIR"
@@ -278,7 +292,7 @@ cmd_download_model() {
 
 cmd_check() {
     local t
-    for t in dms pw-record arecord whisper-cli whisper-cpp whisper-ctranslate2 wtype ydotool curl; do
+    for t in dms pw-record arecord whisper-cli whisper-cpp whisper-ctranslate2 wtype ydotool curl python3; do
         if have "$t"; then printf 'ok      %s\n' "$t"; else printf 'missing %s\n' "$t"; fi
     done
     printf 'backend %s\n' "$BACKEND"
@@ -322,6 +336,8 @@ case "${1:-}" in
 start) cmd_start ;;
 stop) cmd_stop ;;
 toggle) if recorder_pid >/dev/null; then cmd_stop; else cmd_start; fi ;;
+live) cmd_live ;;
+finish) stop_recorder || die "not recording" ;;
 cancel) cmd_cancel ;;
 status) cmd_status ;;
 transcribe) shift; cmd_transcribe "$@" | fix_words ;;
@@ -330,5 +346,5 @@ download-model) shift; cmd_download_model "$@" ;;
 check) cmd_check ;;
 bind) shift; cmd_bind "$@" ;;
 unbind) shift; cmd_unbind "$@" ;;
-*) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -86,6 +86,8 @@ In DMS Settings → Plugins → Dictate:
 
 - **Transcription**: whisper.cpp, faster-whisper (`whisper-ctranslate2`), or a cloud API.
 - **Local model** and **Language** (`auto`, `en`, `hi`, …; `.en` models are English only).
+- **Type while I speak**: types each phrase when you pause, instead of everything at the end. Needs `python3`.
+  Text goes to whichever window is focused, so stay in the same one while you talk.
 - **Custom words**: names and terms to spell correctly, separated by commas, e.g. `niri, Next.js, TypeScript`.
   They are given to the model as a hint. If a word still comes out wrong, write `wrong=Right`
   (e.g. `superbase=Supabase`) to always correct it. With the cloud option, this list is sent to the API too.

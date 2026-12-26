@@ -20,6 +20,11 @@ PluginComponent {
 
     readonly property int maxSeconds: parseInt(pluginData.maxSeconds ?? 120) || 120
 
+    // True while the current recording is typed phrase by phrase.
+    property bool live: false
+    // Goes up with every recording, so a late reply from an old one is ignored.
+    property int session: 0
+
     // Seconds recorded so far, shown in the on-screen indicator.
     property int elapsed: 0
 
@@ -61,11 +66,18 @@ PluginComponent {
             return status;
         overlay.screen = CompositorService.getFocusedScreen?.() ?? Quickshell.screens[0];
         elapsed = 0;
+        live = pluginData.liveTyping === true;
+        const id = ++session;
         setState("recording");
         run("start", (out, err, code) => {
             if (code !== 0) {
                 setState("idle");
                 ToastService.showError("Dictate: could not start recording", err);
+            } else if (live && id === session) {
+                run("live", (out, err, code) => {
+                    if (id === session)
+                        finished(out, err, code);
+                });
             }
         });
         return "recording";
@@ -75,18 +87,21 @@ PluginComponent {
         if (status !== "recording")
             return status;
         setState("transcribing");
-        run("stop", (out, err, code) => {
-            setState("idle");
-            if (code !== 0) {
-                ToastService.showError("Dictate: transcription failed", err);
-                return;
-            }
-            root.lastText = out.trim();
-            PluginService.setGlobalVar(pluginId || "dictate", "lastText", root.lastText);
-            if (!root.lastText && pluginData.notifyEmpty !== false)
-                ToastService.showInfo("Dictate: no speech heard");
-        });
+        // In live mode the running "live" process types the rest and reports back.
+        run(live ? "finish" : "stop", live ? null : finished);
         return "transcribing";
+    }
+
+    function finished(out, err, code) {
+        setState("idle");
+        if (code !== 0) {
+            ToastService.showError("Dictate: transcription failed", err);
+            return;
+        }
+        root.lastText = out.trim();
+        PluginService.setGlobalVar(pluginId || "dictate", "lastText", root.lastText);
+        if (!root.lastText && pluginData.notifyEmpty !== false)
+            ToastService.showInfo("Dictate: no speech heard");
     }
 
     function toggle() {
@@ -100,6 +115,7 @@ PluginComponent {
     function cancel() {
         if (status !== "recording")
             return status;
+        session++;
         run("cancel", () => setState("idle"));
         return "cancelled";
     }

@@ -150,6 +150,13 @@ PluginSettings {
     }
 
     ToggleSetting {
+        settingKey: "liveTyping"
+        label: "Type while I speak"
+        description: "Types each phrase when you pause, instead of everything at the end. Uses more CPU, and the text goes to whichever window is focused. Needs python3."
+        defaultValue: false
+    }
+
+    ToggleSetting {
         settingKey: "showIndicator"
         label: "On-screen indicator"
         description: "Shows Listening and Transcribing at the bottom of the screen while you dictate."
