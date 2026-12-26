@@ -117,26 +117,40 @@ whisper_cpp_bin() {
     return 1
 }
 
+# Fail with a short reason: the last lines a tool printed to its log.
+die_with_log() {
+    local what="$1" log="$2" reason
+    reason=$(tr '\r' '\n' <"$log" | grep -v '^[[:space:]]*$' | tail -n 3)
+    rm -f "$log"
+    die "$what${reason:+: $reason}"
+}
+
 cmd_transcribe() {
     local file="${1:-}"
     [[ -f "$file" ]] || die "no audio file: $file"
     case "$BACKEND" in
     whisper-cpp)
-        local bin model
+        local bin model log text
         bin=$(whisper_cpp_bin) || die "whisper.cpp not found (looked for whisper-cli, whisper-cpp)"
         model=$(model_path)
         [[ -f "$model" ]] || die "model not found: $model (run: dictate.sh download-model $MODEL)"
-        "$bin" -m "$model" -f "$file" -l "$LANGUAGE" -t "$THREADS" -nt -np 2>/dev/null | clean_text
+        log=$(mktemp)
+        text=$("$bin" -m "$model" -f "$file" -l "$LANGUAGE" -t "$THREADS" -nt -np 2>"$log") \
+            || die_with_log "whisper.cpp failed" "$log"
+        rm -f "$log"
+        printf '%s\n' "$text" | clean_text
         ;;
     faster-whisper)
         have whisper-ctranslate2 || die "whisper-ctranslate2 not found (pip install whisper-ctranslate2)"
-        local out lang_args=()
+        local out log lang_args=()
         out=$(mktemp -d)
+        log=$(mktemp)
         [[ "$LANGUAGE" != auto ]] && lang_args=(--language "$LANGUAGE")
         whisper-ctranslate2 "$file" --model "$MODEL" "${lang_args[@]}" \
-            --output_format txt --output_dir "$out" >/dev/null 2>&1
+            --output_format txt --output_dir "$out" >"$log" 2>&1 \
+            || { rm -rf "$out"; die_with_log "faster-whisper failed" "$log"; }
         cat "$out"/*.txt 2>/dev/null | clean_text
-        rm -rf "$out"
+        rm -rf "$out" "$log"
         ;;
     openai)
         have curl || die "curl not found"
@@ -201,10 +215,11 @@ cmd_download_model() {
     [[ -f "$dest" ]] && { echo "$dest"; return 0; }
     local url="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$name.bin"
     echo "Downloading $name (this can take a while)..." >&2
-    if have dms; then
-        dms dl "$url" -o "$dest.part" >/dev/null
-    elif have curl; then
+    # curl first: "dms dl" gives up after 10 seconds unless told otherwise.
+    if have curl; then
         curl -fL --progress-bar -o "$dest.part" "$url"
+    elif have dms; then
+        dms dl "$url" --timeout 7200 -o "$dest.part" >/dev/null
     else
         die "needs dms or curl to download"
     fi || { rm -f "$dest.part"; die "download failed for model $name"; }
@@ -231,7 +246,7 @@ BIND_ACTION="spawn dms ipc call dictate toggle"
 # if some config file includes it, so check for that too.
 niri_includes_dms_binds() {
     local dir="${XDG_CONFIG_HOME:-$HOME/.config}/niri"
-    grep -rqsE '^[[:space:]]*include[[:space:]]+"[^"]*dms/binds\.kdl"' --include='*.kdl' "$dir"
+    grep -rqsE '^[[:space:]]*include[[:space:]]+(optional=(true|#true)[[:space:]]+)?"[^"]*dms/binds\.kdl"' --include='*.kdl' "$dir"
 }
 
 cmd_bind() {
